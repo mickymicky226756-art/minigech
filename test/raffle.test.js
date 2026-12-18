@@ -126,3 +126,41 @@ test('admin edits: date moves, total cannot drop below a sold number, sold cars 
   assert.equal((await call(900, 'DELETE', `/api/admin/raffles/${r}`)).body.error, 'has_orders');
   assert.equal((await call(900, 'DELETE', `/api/admin/raffles/${await newCar()}`)).status, 200);
 });
+
+test('in-person numbers: blocked in the app, in the draw, can be freed, never touch app buyers', async () => {
+  const r = await newCar();
+  const mark = (b, u = 900) => call(u, 'POST', `/api/admin/raffles/${r}/numbers`, b);
+  const view = async () => (await call(900, 'GET', `/api/admin/raffles/${r}/numbers`)).body;
+  assert.equal((await mark({ add: [1] }, 5)).status, 403);
+  await buy(5, r, [9]);
+  assert.equal((await mark({ add: [1, 2, 3], full_name: 'Walk In', phone: '0911000000' })).status, 200);
+  assert.equal((await order(6, r, [2])).body.error, 'numbers_taken');
+  assert.equal((await mark({ add: [4, 9] })).body.error, 'numbers_taken');
+  assert.deepEqual((await call(5, 'GET', `/api/raffles/${r}/taken`)).body, [1, 2, 3, 9]); // nothing half saved
+  for (const add of [[0], [11], [1.5], ['4'], 'x']) assert.equal((await mark({ add })).body.error, 'bad_numbers');
+  assert.equal((await mark({ remove: [2, 9] })).status, 200); // 9 belongs to an app buyer and must stay
+  const v = await view();
+  assert.deepEqual(v.app, [9]);
+  assert.deepEqual(v.in_person[0].numbers, [1, 3]);
+  assert.equal((await one('SELECT amount FROM orders WHERE id=$1', [v.in_person[0].id])).amount, 7000);
+  const pub = (await call(6, 'GET', '/api/home')).body.raffles.find((x) => x.id === r);
+  assert.equal(pub.sold, 3);
+  assert.equal(pub.participants, 2);
+  assert.ok((await call(900, 'GET', '/api/admin/orders?status=approved')).body.some((o) => o.in_person && o.full_name === 'Walk In'));
+  // Freeing everything leaves nothing behind.
+  await mark({ remove: [1, 3] });
+  assert.deepEqual((await view()).in_person, []);
+});
+
+test('an in-person buyer can win, with or without a name', async () => {
+  for (const full_name of ['Walk In', '']) {
+    const r = await newCar();
+    await call(900, 'POST', `/api/admin/raffles/${r}/numbers`, { add: [4], full_name });
+    await q(`UPDATE raffles SET ends_at=now()-interval '1 min' WHERE id=$1`, [r]);
+    const d = await call(900, 'POST', `/api/admin/raffles/${r}/draw`, {});
+    assert.equal(d.status, 200);
+    assert.equal(d.body.number, 4);
+    assert.equal((await call(900, 'POST', `/api/admin/raffles/${r}/numbers`, { remove: [4] })).body.error, 'already_drawn');
+    assert.equal((await call(5, 'GET', '/api/home')).status, 200);
+  }
+});

@@ -38,7 +38,7 @@ export function createApp() {
     req.user = await S.upsertUser(user);
     next();
   }));
-  api.use(express.json({ limit: '100kb' }));
+  api.use(express.json({ limit: '1mb' }));
 
   api.get('/home', h(async (req, res) => {
     const u = req.user;
@@ -81,6 +81,8 @@ export function createApp() {
   admin.post('/raffles', h(async (req, res) => res.json(await S.saveRaffle(null, req.body))));
   admin.put('/raffles/:id', h(async (req, res) => res.json(await S.saveRaffle(id(req), req.body))));
   admin.delete('/raffles/:id', h(async (req, res) => { await S.deleteRaffle(id(req)); res.json({}); }));
+  admin.get('/raffles/:id/numbers', h(async (req, res) => res.json(await S.raffleNumbers(id(req)))));
+  admin.post('/raffles/:id/numbers', h(async (req, res) => { await S.markNumbers(req.user.id, id(req), req.body); res.json({}); }));
   admin.post('/raffles/:id/draw', h(async (req, res) => res.json(await S.drawWinner(id(req)))));
   admin.post('/raffles/:id/images', upload, h(async (req, res) => {
     const mime = S.imageMime(req.body);

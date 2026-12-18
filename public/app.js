@@ -68,7 +68,7 @@ function homePage() {
       <div class="foot">${stat('ticket', t('ticket'), `<span class="gold" style="display:inline;font-size:15px">${fmt(r.price)} Birr</span>`)}${stat('users', t('participants'), fmt(r.participants), 'g')}${buyBtn(r)}</div></div></article>`;
   }).join('')}
   ${won.length ? `<h2 style="margin-top:26px">${t('winners')}</h2>${won.map((r) => `<div class="card in row"><div><h3>${esc(r.title)}</h3>
-    <p class="mut">${esc(r.car_name)} · ${esc(r.winner_name)}</p></div><div class="nums"><span>🏆 #${r.winner_number}</span></div></div>`).join('')}` : ''}`;
+    <p class="mut">${esc(r.car_name)}${r.winner_name ? ` · ${esc(r.winner_name)}` : ''}</p></div><div class="nums"><span>🏆 #${r.winner_number}</span></div></div>`).join('')}` : ''}`;
 }
 
 function detailPage() {
@@ -318,6 +318,7 @@ document.addEventListener('change', (e) => run(async () => {
     C.preview = URL.createObjectURL(C.blob);
     showCheckout();
   }
+  if (e.target.id === 'carTotal') adminActions.drawMarks();
   if (e.target.id === 'carPhotos') await adminActions.addPhotos(e.target);
 }));
 document.addEventListener('input', (e) => {

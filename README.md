@@ -31,6 +31,10 @@ Open the **Admin** tab in the app (or send `/admin`):
 
 New orders arrive in your bot chat with the receipt and Approve / Reject buttons. Open the bot and press Start once yourself, or Telegram will not let it message you.
 
+## Numbers sold in person
+
+Cars → **Add a car** or **Edit** → "Numbers sold in person". Tap numbers, or type them like `1-50, 77, 120`, and press Save. Nobody can then buy them in the app, and they are in the draw. Add the buyer's name and phone so you can reach them if they win. Save once per buyer.
+
 ## Rules the app follows
 
 - A number can only belong to one order. It is held for 60 minutes (`RESERVE_MINUTES`) while the buyer pays.

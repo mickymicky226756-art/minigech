@@ -81,6 +81,8 @@ const SCHEMA = [
     decided_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  // In-person sales recorded by an admin have no Telegram user.
+  `ALTER TABLE orders ALTER COLUMN user_id DROP NOT NULL`,
   `CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id)`,
   `CREATE INDEX IF NOT EXISTS orders_raffle_status ON orders(raffle_id, status)`,
   // The primary key is what makes selling the same number twice impossible.

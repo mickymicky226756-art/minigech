@@ -67,7 +67,7 @@ const RAFFLE_SELECT = `
     w.full_name AS winner_full_name
   FROM raffles r
   LEFT JOIN LATERAL (
-    SELECT SUM(cardinality(o.numbers)) sold, COUNT(DISTINCT o.user_id) participants,
+    SELECT SUM(cardinality(o.numbers)) sold, COUNT(DISTINCT COALESCE('u' || o.user_id, 'o' || o.id)) participants,
       COUNT(*) FILTER (WHERE o.status='pending') pending
     FROM orders o WHERE o.raffle_id=r.id AND o.status IN ('pending','approved')
   ) s ON true
@@ -234,8 +234,8 @@ export const orderDetails = (id) =>
 
 export const listOrders = (status) =>
   q(`SELECT o.id, o.full_name, o.phone, o.numbers, o.amount, o.status, o.sender_account, o.reject_reason,
-       o.created_at, r.title, u.username
-     FROM orders o JOIN raffles r ON r.id=o.raffle_id JOIN users u ON u.id=o.user_id
+       o.created_at, r.title, u.username, o.user_id IS NULL AS in_person
+     FROM orders o JOIN raffles r ON r.id=o.raffle_id LEFT JOIN users u ON u.id=o.user_id
      WHERE o.status=$1 ORDER BY o.id ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 100`, [status]);
 
 export async function decideOrder(adminId, orderId, approve, reason = '') {
@@ -252,6 +252,65 @@ export async function decideOrder(adminId, orderId, approve, reason = '') {
     return { ...row, title: r.title };
   });
   background(tell(o.user_id, approve ? 'approved' : 'rejected', o.title, o.numbers, reason));
+}
+
+/** For the admin number grid: numbers taken in the app, and in-person sales with their buyers. */
+export async function raffleNumbers(raffleId) {
+  const taken = await takenNumbers(raffleId);
+  const inPerson = await q(
+    `SELECT id, full_name, phone, numbers FROM orders
+     WHERE raffle_id=$1 AND user_id IS NULL AND status='approved' ORDER BY id DESC`, [raffleId]);
+  const mine = new Set(inPerson.flatMap((o) => o.numbers));
+  return { app: taken.filter((n) => !mine.has(n)), in_person: inPerson };
+}
+
+/**
+ * Admin records numbers sold in person (add) or frees ones recorded by mistake (remove).
+ * They are stored as approved orders, so these buyers are in the draw like everyone else.
+ * Numbers bought in the app can never be changed here.
+ */
+export async function markNumbers(adminId, raffleId, b) {
+  const clean = (v) => {
+    need(Array.isArray(v ?? []), 'bad_numbers');
+    const a = [...new Set(v ?? [])].sort((x, y) => x - y);
+    need(a.every((n) => Number.isInteger(n) && n >= 1), 'bad_numbers');
+    return a;
+  };
+  const add = clean(b.add);
+  const remove = clean(b.remove);
+  const name = optional(b.full_name, 100);
+  const phone = String(b.phone ?? '').trim() ? normalizePhone(b.phone) : '';
+  await tx(async (c) => {
+    await releaseExpired(c);
+    const r = (await c.query('SELECT * FROM raffles WHERE id=$1 FOR UPDATE', [raffleId])).rows[0];
+    need(r, 'not_found', 404);
+    need(r.winner_number == null, 'already_drawn', 409);
+    need(add.every((n) => n <= r.total_tickets), 'bad_numbers');
+    if (remove.length) {
+      const del = (await c.query(
+        `DELETE FROM tickets t USING orders o
+         WHERE o.id=t.order_id AND o.user_id IS NULL AND t.raffle_id=$1 AND t.number=ANY($2::int[])
+         RETURNING t.number, t.order_id`, [raffleId, remove])).rows;
+      for (const orderId of new Set(del.map((d) => d.order_id))) {
+        const o = (await c.query('SELECT numbers, amount FROM orders WHERE id=$1', [orderId])).rows[0];
+        const gone = new Set(remove);
+        const rest = o.numbers.filter((n) => !gone.has(n));
+        if (rest.length) {
+          await c.query('UPDATE orders SET numbers=$2, amount=$3 WHERE id=$1',
+            [orderId, rest, (o.amount / o.numbers.length) * rest.length]);
+        } else await c.query('DELETE FROM orders WHERE id=$1', [orderId]);
+      }
+    }
+    if (add.length) {
+      const amount = add.length * r.price;
+      need(amount <= 2 ** 31 - 1, 'bad_numbers');
+      const o = (await c.query(
+        `INSERT INTO orders (user_id, raffle_id, full_name, phone, numbers, amount, status, reserved_until, decided_by, decided_at)
+         VALUES (NULL,$1,$2,$3,$4,$5,'approved',now(),$6,now()) RETURNING id`,
+        [raffleId, name, phone, add, amount, adminId])).rows[0];
+      need(await claim(c, raffleId, o.id, add), 'numbers_taken', 409);
+    }
+  });
 }
 
 /** Picks one approved ticket at random. Runs once per car and cannot be repeated. */
@@ -272,7 +331,7 @@ export async function drawWinner(raffleId) {
     const w = tickets[randomInt(tickets.length)];
     await c.query('UPDATE raffles SET winner_number=$2, winner_order_id=$3, drawn_at=now() WHERE id=$1',
       [raffleId, w.number, w.order_id]);
-    return { w, title: r.title, users: [...new Set(tickets.map((x) => x.user_id))] };
+    return { w, title: r.title, users: [...new Set(tickets.map((x) => x.user_id).filter(Boolean))] };
   });
   background((async () => {
     for (const id of res.users) {

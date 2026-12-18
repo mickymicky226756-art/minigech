@@ -95,6 +95,7 @@ input[type=file]{font-size:13px}
 .msg{white-space:pre-line;overflow-wrap:anywhere}
 #toast{position:fixed;z-index:20;left:20px;right:20px;top:20px;max-width:480px;margin:auto;padding:13px 16px;border-radius:13px;background:#2a2410;color:#ffe08a;border:1px solid #8d7426;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
 @media(max-width:350px){.cd div{min-width:48px}.foot{flex-wrap:wrap}.foot .btn{width:100%}}
+summary{cursor:pointer;font-weight:600;padding:6px 0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .tap{padding:0}
 .card .foot{gap:10px}.card .foot .stat{gap:7px}.card .foot .stat b,.card .foot .btn{white-space:nowrap}.card .foot .btn{padding:9px 12px;gap:4px;font-size:14px}
